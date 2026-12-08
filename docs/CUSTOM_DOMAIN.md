@@ -9,6 +9,6 @@ Use a subdomain of your own domain. The steps below use `coach.example.com` as a
 
 ## Check after the move
 
-- Open the custom hostname at `/` over HTTPS. Check that the old Pages address and the HTTP address redirect, demo mode loads, and the manifest and icons load. Open Coach Desk from a fresh home-screen shortcut on the new hostname.
+- Open the custom hostname at `/` over HTTPS. Check that the old Pages address and the HTTP address redirect, the Connect Intervals.icu screen loads, and the manifest and icons load. Open Coach Desk from a fresh home-screen shortcut on the new hostname.
 - The browser stores the API key, settings, and reviewed runs per origin. Enter the key again, restore any custom settings, and reinstall the home-screen shortcut from the new URL.
 - Repeat the CORS preflight with the new HTTPS origin. In Coach Desk, run **Check connection** and **Send a test workout to me**. Check a real runner’s calendar and activity access, comment posting, and watch delivery. [API verification and troubleshooting](API_NOTES.md)

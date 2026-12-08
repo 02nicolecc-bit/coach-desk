@@ -16,7 +16,7 @@ const FOLLOWED = { id: 'i41003', name: 'Riley Moss', icu_permission: 'READ', icu
 const MANUAL = { id: '41004', name: 'Zoe Hart', icu_permission: 'WRITE', icu_coach: true };
 const TEXT = '- 4mi Z2 Pace';
 const FIT_FIXTURE = Buffer.from('mock FIT workout');
-const MODES = ['standard', 'runner-403', 'limited-activities', 'partial-workout', 'cleanup-429', 'no-test-steps', 'edit-error', 'copy-error', 'file-workout', 'race-error', 'mobile-layout'];
+const MODES = ['standard', 'runner-403', 'limited-activities', 'partial-workout', 'cleanup-429', 'no-test-steps', 'edit-error', 'copy-error', 'file-workout', 'race-error', 'mobile-layout', 'flags'];
 const RACE_CATEGORIES = ['RACE_A', 'RACE_B', 'RACE_C'];
 
 function calendarDay(now, delta = 0){
@@ -41,6 +41,8 @@ function session(now, mode){
     id: day(i - 115), ctl: 41.2 + i / 30, atl: 39.5 + (i % 12) / 2,
     restingHR: 49 + i % 3, hrv: 68 + i % 6, soreness: 0, injury: null
   }));
+  // Last three days: high resting HR, low HRV, soreness and fatigue far above fitness.
+  const strained = wellness.map((w, i) => i >= wellness.length - 3 ? { ...w, restingHR: 61, hrv: 50, soreness: 4, atl: 80 } : w);
   const a = [
     activity('i44001', 0, 'Morning loop', { paired_event_id: 6101 }),
     activity('i44002', -1, 'Moved threshold', { paired_event_id: 6103, distance: 8000 }),
@@ -102,7 +104,7 @@ function session(now, mode){
   return {
     mode, events, messages, log: [], nextEvent: 7100, nextMessage: 5200,
     activities: { [SELF.id]: [], [FIRST.id]: a, [SECOND.id]: b, [MANUAL.id]: [] },
-    wellness: { [SELF.id]: [], [FIRST.id]: wellness, [SECOND.id]: wellness, [MANUAL.id]: [] }
+    wellness: { [SELF.id]: [], [FIRST.id]: wellness, [SECOND.id]: mode === 'flags' ? strained : wellness, [MANUAL.id]: [] }
   };
 }
 

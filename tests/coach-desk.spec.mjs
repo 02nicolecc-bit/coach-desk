@@ -34,7 +34,7 @@ const test = base.extend({
 test.beforeEach(async ({ page }) => {
   await page.clock.setFixedTime(new Date(FIXTURE_TIME));
   await page.goto('./');
-  await expect(page.getByText('Demo data', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Connect Intervals.icu' })).toBeVisible();
 });
 
 function tab(page, name){
@@ -151,18 +151,33 @@ async function auditScreen(page, screen){
   expect.soft(findings, screen).toEqual([]);
 }
 
-test('demo loads five runners, flags, week navigation, chart tables and setup', async ({ page, colorScheme, viewport }) => {
-  await expect(page.locator('.acard')).toHaveCount(5);
+test('first run asks for a key and shows no sample runners', async ({ page }) => {
+  await expect(page.locator('.acard')).toHaveCount(0);
+  await expect(page.getByText(/demo|sample runner/i)).toHaveCount(0);
+  for (const name of ['Review', 'Plan']){
+    await tab(page, name).click();
+    await expect(page.getByRole('heading', { name: 'Connect Intervals.icu' })).toBeVisible();
+  }
+  await expect(page.getByRole('button', { name: 'Refresh data' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Open Settings' }).click();
+  await expect(page.getByRole('heading', { name: 'Intervals.icu connection' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Send a test workout to me' })).toBeDisabled();
+  await expect(page.getByLabel('Runner setup message')).toHaveValue(/find me and send the request/);
+  await checkWidth(page);
+});
+
+test('live shows flags, week navigation, chart tables and the runner setup message', async ({ page, request, colorScheme, viewport }) => {
+  await connect(page, request, 'flags');
+  await expect(page.locator('.acard')).toHaveCount(2);
   const flagged = page.locator('.tile').filter({ hasText: 'Runners flagged' });
-  await expect(flagged.locator('.v')).toHaveText('3 / 5');
-  await expect(runner(page, 'Sam Okafor')).toContainText(/Deep fatigue.*Resting HR.*HRV down/s);
-  await expect(runner(page, 'Maya Chen')).toContainText('Mileage up');
-  await expect(runner(page, 'Jordan Ellis')).toContainText(/soreness.*Missed 2/s);
+  await expect(flagged.locator('.v')).toHaveText('2 / 2');
+  await expect(runner(page, 'Tess Reed')).toContainText(/Deep fatigue.*soreness.*Resting HR.*HRV down/s);
+  await expect(runner(page, 'Nora Vale')).toContainText(/Mileage up.*Missed 2/s);
   expect(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme)).toBe(colorScheme);
   expect(await page.locator('nav').evaluate(el => getComputedStyle(el).position)).toBe(viewport.width < 760 ? 'fixed' : 'static');
   await checkWidth(page);
-  await runner(page, 'Maya Chen').click();
-  await expect(page.getByRole('heading', { name: 'Maya Chen' })).toBeVisible();
+  await runner(page, 'Nora Vale').click();
+  await expect(page.getByRole('heading', { name: 'Nora Vale' })).toBeVisible();
   await expect(page.locator('.day').first()).toContainText('Mon');
   const week = await page.getByRole('heading', { name: /Week of/ }).textContent();
   await page.getByRole('button', { name: 'Previous week' }).click();
@@ -182,14 +197,14 @@ test('demo loads five runners, flags, week navigation, chart tables and setup', 
   await tab(page, 'Settings').click();
   await page.getByLabel('Your coaching group link (optional)').fill('https://intervals.icu/g/sample-runners');
   await expect(page.getByLabel('Runner setup message')).toHaveValue(
-    /Upload planned workouts[\s\S]*Add a coach[^\n]*sample-runners[^\n]*\n4\. In Intervals\.icu Settings, open the Apps tab and set Who can access your data using apps to Your coaches\./
+    /Upload planned workouts[\s\S]*Apple Watch: [^\n]*Intervals\.icu Companion[\s\S]*Add a coach”, find Avery Coach \(ID i41000\) and send the request\.[^\n]*sample-runners[^\n]*\n\n4\. Share your data with me: in Settings, open the Apps tab and set “Who can access your data using apps” to “Your coaches”\./
   );
   await checkWidth(page);
 });
 
-for (const appPath of ['/', PROJECT_PATH]) test(`opens demo and mock live at ${appPath} with local home-screen assets`, async ({ page, request }) => {
+for (const appPath of ['/', PROJECT_PATH]) test(`opens and connects at ${appPath} with local home-screen assets`, async ({ page, request }) => {
   await page.goto(appPath);
-  await expect(runner(page, 'Maya Chen')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Connect Intervals.icu' })).toBeVisible();
   const manifestURL = await page.locator('link[rel="manifest"]').evaluate(link => link.href);
   const response = await page.request.get(manifestURL);
   expect(response.ok()).toBe(true);
@@ -219,21 +234,9 @@ for (const appPath of ['/', PROJECT_PATH]) test(`opens demo and mock live at ${a
   await expect(runner(page, 'Nora Vale')).toBeVisible();
 });
 
-test('demo saves a comment on this device and keeps its reviewed ID', async ({ page }) => {
-  await tab(page, 'Review').click();
-  const run = page.locator('.run').first();
-  const id = await run.getAttribute('id');
-  await run.getByRole('button', { name: 'Great work!', exact: true }).click();
-  await run.getByRole('button', { name: 'Send comment' }).click();
-  await expect(page.locator('#toast')).toContainText('Demo comment saved');
-  await expect(page.locator('#' + id)).toHaveCount(0);
-  await page.reload();
-  await tab(page, 'Review').click();
-  await expect(page.locator('#' + id)).toHaveCount(0);
-});
-
-test('demo builds, edits, sends and deletes one calendar workout', async ({ page }) => {
-  await selectRunners(page, 'Jordan Ellis', 'Maya Chen');
+test('live builds a workout from zones and exact paces, then sends it', async ({ page, request }) => {
+  await connect(page, request);
+  await selectRunners(page, 'Nora Vale', 'Tess Reed');
   await page.getByRole('button', { name: 'Intervals 6×800m' }).click();
   await expect(page.getByLabel('What gets sent')).toHaveValue(/Main Set 6x\n- 800mtr Z5 Pace/);
   await page.getByRole('button', { name: 'Heart-rate zones' }).click();
@@ -246,41 +249,14 @@ test('demo builds, edits, sends and deletes one calendar workout', async ({ page
   await page.getByLabel('What gets sent').fill('Warmup\n- 20m Z2 Pace\n\nMain Set 2x\n- 1mi Z3 Pace');
   await expect(page.locator('#plan-sum')).toContainText(/Estimated \d+ min · \d+\.\d mi/);
   await expect(page.getByRole('button', { name: 'Reset to builder' })).toBeVisible();
-  await page.getByLabel('Workout name').fill('Demo track session');
+  await page.getByLabel('Workout name').fill('Track session');
   await page.getByRole('button', { name: 'Send to 2 runners' }).click();
-  await expect(page.getByText('Demo workout added for Jordan Ellis, Maya Chen.')).toBeVisible();
-  await expect(page.getByText('Demo track session', { exact: true })).toHaveCount(2);
-  await page.getByRole('button', { name: 'Delete Demo track session for Jordan' }).click();
+  await expect(page.getByText('Workout sent to Nora Vale, Tess Reed.')).toBeVisible();
+  await expect(page.getByText('Track session', { exact: true })).toHaveCount(2);
+  await page.getByRole('button', { name: 'Delete Track session for Nora' }).click();
   await page.getByRole('button', { name: 'Keep', exact: true }).click();
-  await expect(page.getByText('Demo track session', { exact: true })).toHaveCount(2);
-  await page.getByRole('button', { name: 'Delete Demo track session for Jordan' }).click();
-  await page.getByRole('button', { name: 'Yes, delete' }).click();
-  await expect(page.getByText('Demo track session', { exact: true })).toHaveCount(1);
+  await expect(page.getByText('Track session', { exact: true })).toHaveCount(2);
   await checkWidth(page);
-});
-
-test('demo edits date, name and steps from the week strip and reopens from Coming up', async ({ page }) => {
-  await runner(page, 'Maya Chen').click();
-  const week = page.locator('.week');
-  await week.locator('.day').filter({ hasText: 'Thu 19' }).getByRole('button', { name: 'Edit Easy run', exact: true }).click();
-  const editor = page.getByRole('dialog', { name: 'Edit workout' });
-  await expect(editor.getByLabel('Workout steps')).toHaveValue(/Z2 Pace/);
-  await editor.getByLabel('Date').fill('2026-11-20');
-  await editor.getByLabel('Workout name').fill('Friday hills');
-  const steps = 'Hills 4x\n- Uphill 1m Z4 Pace\n- Jog 2m Z1 Pace';
-  await editor.getByLabel('Workout steps').fill(steps);
-  await editor.getByRole('button', { name: 'Save changes' }).click();
-  await expect(editor).toBeHidden();
-  await expect(week.locator('.day').filter({ hasText: 'Fri 20' })).toContainText('Friday hills');
-  await expect(week.locator('.day').filter({ hasText: 'Thu 19' })).not.toContainText('Easy run');
-  await tab(page, 'Plan').click();
-  const entry = page.getByRole('button', { name: 'Edit Friday hills for Maya' });
-  await entry.click();
-  await expect(editor.getByLabel('Date')).toHaveValue('2026-11-20');
-  await expect(editor.getByLabel('Workout steps')).toHaveValue(steps);
-  await editor.getByLabel('Workout name').fill('Discard this');
-  await editor.getByRole('button', { name: 'Cancel' }).click();
-  await expect(entry).toBeVisible();
 });
 
 test.describe('live workout editing', () => {
@@ -326,44 +302,6 @@ test.describe('live workout editing', () => {
     await page.getByRole('button', { name: 'Edit Monday long run for Nora' }).click();
     await expect(editor.getByLabel('Workout steps')).toHaveValue('- 6mi Z2 Pace');
   });
-});
-
-test('demo previews and copies the current week and one workout to selected runners', async ({ page }) => {
-  await runner(page, 'Maya Chen').click();
-  const copyWeek = page.getByRole('button', { name: 'Copy this week to next week' });
-  const nextWeek = page.getByRole('button', { name: 'Next week', exact: true });
-  const previousWeek = page.getByRole('button', { name: 'Previous week' });
-  const week = page.locator('.week');
-  const weekEvents = week.getByRole('button', { name: /^Edit / });
-  await copyWeek.click();
-  const preview = page.getByRole('dialog', { name: 'Copy this week to next week' });
-  await expect(preview.getByRole('listitem')).toHaveCount(5);
-  await expect(preview).toContainText('Long run · Maya Chen · Sun, Nov 29');
-  await preview.getByRole('button', { name: 'Cancel' }).click();
-  await nextWeek.click();
-  await expect(weekEvents).toHaveCount(5);
-  await previousWeek.click();
-  await copyWeek.click();
-  await preview.getByRole('button', { name: 'Confirm copy' }).click();
-  await expect(page.locator('#toast')).toHaveText('5 workouts copied in demo mode.');
-  await nextWeek.click();
-  await expect(weekEvents).toHaveCount(10);
-
-  await previousWeek.click();
-  await week.locator('.day').filter({ hasText: 'Thu 19' }).getByRole('button', { name: 'Edit Easy run' }).click();
-  await page.getByRole('button', { name: 'Copy to other runners' }).click();
-  const picker = page.getByRole('dialog', { name: 'Copy workout to other runners' });
-  await expect(picker.getByRole('checkbox', { name: 'Maya Chen' })).toHaveCount(0);
-  await picker.getByRole('checkbox', { name: 'Jordan Ellis' }).check();
-  await picker.getByRole('checkbox', { name: 'Priya Raman' }).check();
-  await picker.getByRole('button', { name: 'Preview copy' }).click();
-  const single = page.getByRole('dialog', { name: 'Preview workout copy' });
-  await expect(single.getByRole('listitem')).toHaveText(['Easy run · Jordan Ellis · Tomorrow', 'Easy run · Priya Raman · Tomorrow']);
-  await single.getByRole('button', { name: 'Confirm copy' }).click();
-  await expect(page.locator('#toast')).toHaveText('2 workouts copied in demo mode.');
-  await tab(page, 'Plan').click();
-  await expect(page.getByRole('button', { name: 'Edit Easy run for Priya', exact: true }).filter({ hasText: 'Tomorrow' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Edit Easy run for Jordan', exact: true }).filter({ hasText: 'Tomorrow' })).toHaveCount(2);
 });
 
 test.describe('live weekly copying', () => {
@@ -424,25 +362,6 @@ test('live copies a workout with parsed steps only to another runner on the same
   ]);
   expect(events.i41002.find(event => event.name === 'Imported workout')).toMatchObject({ id: 7100, workout_doc: { steps: [{ duration: 600 }] } });
   expect(events.i41001.filter(event => event.name === 'Imported workout').map(event => event.id)).toEqual([6110]);
-});
-
-test('demo shows the upcoming race and adds a closer race from the runner page', async ({ page }) => {
-  const maya = runner(page, 'Maya Chen');
-  await expect(maya).toContainText('Riverfront Half · Dec 30 · 6 weeks to go');
-  await maya.click();
-  const upcoming = page.getByRole('region', { name: 'Upcoming race' });
-  await expect(upcoming).toContainText('Riverfront Half · Dec 30 · 6 weeks to go');
-  await upcoming.getByRole('button', { name: 'Add race' }).click();
-  const editor = page.getByRole('dialog', { name: 'Add race' });
-  await editor.getByLabel('Race name').fill('Turkey Trot');
-  await editor.getByLabel('Date').fill('2026-11-25');
-  await editor.getByLabel('Race priority').selectOption('RACE_B');
-  await editor.getByRole('button', { name: 'Add race' }).click();
-  await expect(upcoming).toContainText('Turkey Trot · Nov 25 · 1 week to go');
-  await tab(page, 'Today').click();
-  await expect(maya).toContainText('Turkey Trot · Nov 25 · 1 week to go');
-  await tab(page, 'Plan').click();
-  await expect(page.getByText('Turkey Trot')).toHaveCount(0);
 });
 
 test.describe('live races', () => {
@@ -635,18 +554,6 @@ test.describe('live errors and retry', () => {
   });
 });
 
-test('demo exposes the available Garmin fields and keeps the planned match', async ({ page }) => {
-  await tab(page, 'Review').click();
-  const stub = page.locator('#run-demo-i90004-2026-11-17');
-  await expect(stub).toContainText('Garmin · Run · Garmin Fenix 8');
-  await expect(stub).toContainText('Matched 3 × 8 min threshold');
-  await expect(stub.locator('.stat .k')).toHaveText(['Distance', 'Time', 'Pace']);
-  await expect(stub.getByRole('link', { name: 'Open in Intervals.icu' })).toHaveAttribute('href', 'https://intervals.icu/activities/demo-i90004-2026-11-17');
-  await tab(page, 'Today').click();
-  await runner(page, 'Sam Okafor').click();
-  await expect(page.locator('.week')).toContainText('3 × 8 min threshold · Done');
-});
-
 test('live shows limited Strava and Garmin data and matches by pair, sport and date', async ({ page, request }) => {
   const key = await connect(page, request, 'limited-activities');
   const tess = runner(page, 'Tess Reed');
@@ -694,16 +601,19 @@ test('live shows limited Strava and Garmin data and matches by pair, sport and d
   expect(log.some(item => /\/activity\/(990004201|990004202|i44006|i44008)\/messages/.test(item.path))).toBe(false);
 });
 
-for (const mode of ['demo', 'mock live']) test(`${mode} screens fit the viewport and have readable, full-size controls`, async ({ page, request, viewport }) => {
-  const live = mode === 'mock live';
-  if (live) await connect(page, request, 'mobile-layout');
+test('first-run screens fit the viewport and have readable, full-size controls', async ({ page }) => {
+  await auditScreen(page, 'Connect Intervals.icu');
+  await page.getByRole('button', { name: 'Open Settings' }).click();
+  await auditScreen(page, 'Settings before connecting');
+});
+
+test('live screens fit the viewport and have readable, full-size controls', async ({ page, request, viewport }) => {
+  await connect(page, request, 'mobile-layout');
   await auditScreen(page, 'Today');
-  if (live){
-    await page.getByRole('button', { name: /^Open Tess/ }).click();
-    await auditScreen(page, 'Runner with a long name and race');
-    await tab(page, 'Today').click();
-  }
-  await runner(page, live ? 'Nora Vale' : 'Maya Chen').click();
+  await page.getByRole('button', { name: /^Open Tess/ }).click();
+  await auditScreen(page, 'Runner with a long name and race');
+  await tab(page, 'Today').click();
+  await runner(page, 'Nora Vale').click();
   await auditScreen(page, 'Runner');
   const dialog = page.getByRole('dialog');
   const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true });
@@ -729,7 +639,7 @@ for (const mode of ['demo', 'mock live']) test(`${mode} screens fit the viewport
     }
   }
   for (const disclosure of await page.getByText('Show as table', { exact: true }).all()) await disclosure.click();
-  const activityId = live ? 'i44001' : 'demo-i90001-2026-11-18';
+  const activityId = 'i44001';
   await page.locator(`button[data-act="toggle-run"][data-aid="${activityId}"]`).click();
   await page.locator('.run').getByText('Workout steps', { exact: true }).click();
   await auditScreen(page, 'Runner with chart tables, activity and steps expanded');
@@ -740,17 +650,15 @@ for (const mode of ['demo', 'mock live']) test(`${mode} screens fit the viewport
   await auditScreen(page, 'Plan builder and Coming up');
   await page.getByLabel('Target', { exact: true }).selectOption('custom');
   await auditScreen(page, 'Plan with exact pace fields');
-  await page.getByRole('button', { name: live ? `Delete ${LONG_WORKOUT} for Nora` : /^Delete / }).first().click();
+  await page.getByRole('button', { name: `Delete ${LONG_WORKOUT} for Nora` }).first().click();
   await auditScreen(page, 'Plan delete confirmation');
   await page.getByRole('button', { name: 'Keep', exact: true }).click();
 
   await tab(page, 'Settings').click();
   await page.getByText('Advanced', { exact: true }).click();
-  if (live){
-    await page.getByRole('button', { name: 'Check connection' }).click();
-    await expect(page.getByText('Pass · 2 runners found', { exact: true })).toBeVisible();
-  }
-  await auditScreen(page, 'Settings with advanced fields' + (live ? ' and diagnostics' : ''));
+  await page.getByRole('button', { name: 'Check connection' }).click();
+  await expect(page.getByText('Pass · 2 runners found', { exact: true })).toBeVisible();
+  await auditScreen(page, 'Settings with advanced fields and diagnostics');
 });
 
 test('diagnostics read the roster and each resource, then separately parse and delete a test workout', async ({ page, request }) => {
